@@ -24,6 +24,16 @@
 
 Шестое значение укладывается в 2500 мс. Если оставить только телефоны, получается 1800, 2000, **2900**, 3200. Теперь видно, на каких устройствах стоит воспроизвести задержку. Для компьютера в примере нет замеров версии 1.0, поэтому сравнить версии на нём пока нельзя.
 
+## Что изменилось в модели
+
+В первой модели у WebPage и AppVersion было по одной строке. Для сравнения достаточно пути страницы и номера версии, поэтому теперь они хранятся прямо в Visit.
+
+Каждое посещение содержит список замеров. Например, если пользователь открыл страницу и ничего не нажал, INP может отсутствовать. Такое посещение попадёт в выборку LCP, а при расчёте INP его пропустим. В примере для каждой метрики за одно посещение записывается одно итоговое значение.
+
+Единицы измерения и порог задаются при создании метрики. У Metric два конструктора. Для LCP и INP передаются миллисекунды, для CLS единица измерения не нужна. Какой конструктор вызвать, компилятор выбирает по аргументам. Это пример статического полиморфизма.
+
+Для одних и тех же посещений я посчитал ещё и среднее LCP. На телефоне оно выросло с 2075 до 2475 мс. По среднему можно упустить задержку, хотя в двух из четырёх посещений новой версии LCP превысил 2500 мс. С порогом в программе сравнивается только 75-й процентиль.
+
 ## Диаграмма классов
 
 ```mermaid
@@ -32,19 +42,15 @@ classDiagram
     class VisitLog {
         -vector~Visit~ visits
         +add(Visit)
-        +select(WebPage, AppVersion, Conditions, Metric) vector~double~
+        +filter(Conditions) VisitLog
+        +select(string, string, Metric) vector~double~
     }
     class Visit {
-        +WebPage page
-        +AppVersion version
+        +string page
+        +string version
         +Conditions conditions
-        +Measurement measurement
-    }
-    class WebPage {
-        +string path
-    }
-    class AppVersion {
-        +string number
+        +string time
+        +vector~Measurement~ measurements
     }
     class Conditions {
         +string device
@@ -53,51 +59,50 @@ classDiagram
         +matches(Conditions) bool
     }
     class Measurement {
-        +string time
-        +int lcpMs
-        +int inpMs
-        +double cls
+        +string name
+        +double value
     }
     class Metric {
-        <<abstract>>
-        -string name
-        -string unit
-        -double limit
-        +value(Measurement) double*
-        +getName() string
-        +getUnit() string
+        +string name
+        +string unit
+        +double limit
+        +Metric(string, string, double)
+        +Metric(string, double)
         +isGood(double) bool
     }
-    class LcpMetric {
-        +value(Measurement) double
+    class Statistic {
+        <<abstract>>
+        +calculate(vector~double~) double*
     }
-    class InpMetric {
-        +value(Measurement) double
+    class Average {
+        +calculate(vector~double~) double
     }
-    class ClsMetric {
-        +value(Measurement) double
+    class Percentile75 {
+        +calculate(vector~double~) double
+    }
+    class Comparison {
+        +double before
+        +double after
+        +change() string
     }
     VisitLog "1" *-- "0..*" Visit
-    Visit "0..*" --> "1" WebPage
-    Visit "0..*" --> "1" AppVersion
     Visit "1" *-- "1" Conditions
-    Visit "1" *-- "1" Measurement
+    Visit "1" *-- "0..*" Measurement
     VisitLog ..> Metric : select
-    Metric ..> Measurement : value
-    Metric <|-- LcpMetric
-    Metric <|-- InpMetric
-    Metric <|-- ClsMetric
+    Statistic <|-- Average
+    Statistic <|-- Percentile75
+    note for Comparison "Результат функции compare"
 ```
 
-## Что изменилось в коде
+## Выбор способа расчёта
 
-Вместо одного значения LCP в Measurement хранятся три показателя за посещение. В примере все замеры заданы вручную и содержат все три значения. CLS измеряется без единиц, поэтому для него используется дробное число.
+Функция `compare` принимает две выборки и ссылку на `Statistic`. Если передать `Average`, она вычислит средние значения, если `Percentile75` — процентили. Метод `calculate` выбирается во время выполнения. Так в программе используется паттерн «Стратегия».
 
-VisitLog хранит посещения и отбирает данные для сравнения. Проверку совпадения условий я вынес в Conditions. Если в дальнейшем понадобится учитывать версию браузера, достаточно дополнить эту структуру и её метод matches.
-
-Какой показатель брать из замера, определяет метод value. При вызове через ссылку на Metric он работает по-разному для LcpMetric, InpMetric и ClsMetric. Здесь применён паттерн «Стратегия». Журнал зависит от общего интерфейса Metric (DIP). Расчёт процентиля вынесен в отдельную функцию, поэтому изменение способа расчёта не затронет хранение и отбор посещений (SRP).
-
-У такого решения есть ограничение по принципу открытости и закрытости (OCP). Для показателя, который можно вычислить по имеющимся данным, достаточно добавить наследника Metric. Если браузер должен передавать ещё одно значение, придётся менять и Measurement.
+- **SRP.** VisitLog отбирает замеры, классы статистики выполняют расчёт, а printResult выводит результат.
+- **OCP.** Чтобы сравнить версии по медиане, можно добавить ещё один класс с методом calculate. Код compare останется прежним.
+- **LSP.** Оба способа расчёта принимают непустой набор чисел, возвращают результат в тех же единицах и сохраняют исходный порядок данных у вызывающего кода. Для пустого набора оба выбрасывают invalid_argument.
+- **ISP.** Для сравнения нужен только calculate. В интерфейсе Statistic нет методов для записи посещений или вывода отчёта.
+- **DIP.** Функция compare работает с общим интерфейсом Statistic. Конкретный способ расчёта выбирается в main.
 
 ## Запуск
 
