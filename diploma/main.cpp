@@ -16,15 +16,26 @@ struct Conditions {
     }
 };
 
+enum class MetricId { LCP, INP, CLS };
+
 struct Metric {
-    string name;
+    MetricId id;
     string unit;
     double limit;
 
-    Metric(string name, string unit, double limit)
-        : name(name), unit(unit), limit(limit) {}
+    Metric(MetricId id, string unit, double limit)
+        : id(id), unit(unit), limit(limit) {}
 
-    Metric(string name, double limit) : Metric(name, "", limit) {}
+    Metric(MetricId id, double limit) : Metric(id, "", limit) {}
+
+    string name() const {
+        switch (id) {
+            case MetricId::LCP: return "LCP";
+            case MetricId::INP: return "INP";
+            case MetricId::CLS: return "CLS";
+        }
+        throw invalid_argument("Неизвестная метрика");
+    }
 
     bool isGood(double value) const {
         return value <= limit;
@@ -32,7 +43,7 @@ struct Metric {
 };
 
 struct Measurement {
-    string name;
+    MetricId id;
     double value;
 };
 
@@ -71,7 +82,7 @@ public:
                 continue;
             }
             for (const Measurement& measurement : visit.measurements) {
-                if (measurement.name == metric.name) {
+                if (measurement.id == metric.id) {
                     values.push_back(measurement.value);
                     break;
                 }
@@ -135,7 +146,7 @@ Comparison compare(const vector<double>& before, const vector<double>& after,
 }
 
 void printResult(const Metric& metric, const Comparison& result) {
-    cout << "75-й процентиль " << metric.name << ": " << result.before << metric.unit
+    cout << "75-й процентиль " << metric.name() << ": " << result.before << metric.unit
          << " -> " << result.after << metric.unit << ", " << result.change();
     if (metric.isGood(result.after)) {
         cout << ", в пределах нормы\n";
@@ -150,25 +161,25 @@ int main() {
     string second = "1.1";
     Conditions phone = {"телефон", "Chrome", "Wi-Fi"};
     Conditions desktop = {"компьютер", "Chrome", "Wi-Fi"};
-    Metric lcp("LCP", " мс", 2500);
-    Metric inp("INP", " мс", 200);
-    Metric cls("CLS", 0.1);
+    Metric lcp(MetricId::LCP, " мс", 2500);
+    Metric inp(MetricId::INP, " мс", 200);
+    Metric cls(MetricId::CLS, 0.1);
 
     VisitLog log;
-    log.add({catalog, first, phone, "10:15", {{lcp.name, 2100}, {inp.name, 170}, {cls.name, 0.08}}});
-    log.add({catalog, first, phone, "10:18", {{lcp.name, 1800}, {inp.name, 150}, {cls.name, 0.06}}});
-    log.add({catalog, first, phone, "10:22", {{lcp.name, 2400}, {inp.name, 230}, {cls.name, 0.12}}});
-    log.add({catalog, first, phone, "10:30", {{lcp.name, 2000}, {inp.name, 190}, {cls.name, 0.05}}});
+    log.add({catalog, first, phone, "10:15", {{lcp.id, 2100}, {inp.id, 170}, {cls.id, 0.08}}});
+    log.add({catalog, first, phone, "10:18", {{lcp.id, 1800}, {inp.id, 150}, {cls.id, 0.06}}});
+    log.add({catalog, first, phone, "10:22", {{lcp.id, 2400}, {inp.id, 230}, {cls.id, 0.12}}});
+    log.add({catalog, first, phone, "10:30", {{lcp.id, 2000}, {inp.id, 190}, {cls.id, 0.05}}});
 
-    log.add({catalog, second, phone, "11:20", {{lcp.name, 2900}, {inp.name, 160}, {cls.name, 0.08}}});
-    log.add({catalog, second, phone, "11:23", {{lcp.name, 2000}, {inp.name, 140}, {cls.name, 0.04}}});
-    log.add({catalog, second, phone, "11:27", {{lcp.name, 1800}, {inp.name, 180}, {cls.name, 0.07}}});
-    log.add({catalog, second, phone, "11:32", {{lcp.name, 3200}, {inp.name, 210}, {cls.name, 0.11}}});
+    log.add({catalog, second, phone, "11:20", {{lcp.id, 2900}, {inp.id, 160}, {cls.id, 0.08}}});
+    log.add({catalog, second, phone, "11:23", {{lcp.id, 2000}, {inp.id, 140}, {cls.id, 0.04}}});
+    log.add({catalog, second, phone, "11:27", {{lcp.id, 1800}, {inp.id, 180}, {cls.id, 0.07}}});
+    log.add({catalog, second, phone, "11:32", {{lcp.id, 3200}, {inp.id, 210}, {cls.id, 0.11}}});
 
-    log.add({catalog, second, desktop, "11:21", {{lcp.name, 1200}, {inp.name, 90}, {cls.name, 0.02}}});
-    log.add({catalog, second, desktop, "11:25", {{lcp.name, 1500}, {inp.name, 80}, {cls.name, 0.03}}});
-    log.add({catalog, second, desktop, "11:26", {{lcp.name, 1100}, {inp.name, 70}, {cls.name, 0.04}}});
-    log.add({catalog, second, desktop, "11:29", {{lcp.name, 1300}, {inp.name, 90}, {cls.name, 0.01}}});
+    log.add({catalog, second, desktop, "11:21", {{lcp.id, 1200}, {inp.id, 90}, {cls.id, 0.02}}});
+    log.add({catalog, second, desktop, "11:25", {{lcp.id, 1500}, {inp.id, 80}, {cls.id, 0.03}}});
+    log.add({catalog, second, desktop, "11:26", {{lcp.id, 1100}, {inp.id, 70}, {cls.id, 0.04}}});
+    log.add({catalog, second, desktop, "11:29", {{lcp.id, 1300}, {inp.id, 90}, {cls.id, 0.01}}});
 
     VisitLog mobile = log.filter(phone);
     Percentile75 p75;
@@ -179,11 +190,11 @@ int main() {
         vector<double> before = mobile.select(catalog, first, metric);
         vector<double> after = mobile.select(catalog, second, metric);
         if (before.empty() || after.empty()) {
-            cout << metric.name << ": недостаточно данных для сравнения\n";
+            cout << metric.name() << ": недостаточно данных для сравнения\n";
             continue;
         }
         printResult(metric, compare(before, after, p75));
-        if (metric.name == lcp.name) {
+        if (metric.id == lcp.id) {
             Comparison mean = compare(before, after, average);
             cout << "Среднее LCP: " << mean.before << " мс -> " << mean.after << " мс\n";
         }
