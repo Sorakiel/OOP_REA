@@ -85,12 +85,16 @@ public:
 
 class Statistic {
 public:
+    virtual string label() const = 0;
+    virtual bool checkLimit() const { return false; }
     virtual ~Statistic() = default;
     virtual double calculate(vector<double> values) const = 0;
 };
 
 class Average : public Statistic {
 public:
+    string label() const override { return "Среднее"; }
+
     double calculate(vector<double> values) const override {
         if (values.empty()) {
             throw invalid_argument("Нет замеров");
@@ -105,6 +109,9 @@ public:
 
 class Percentile75 : public Statistic {
 public:
+    string label() const override { return "75-й процентиль"; }
+    bool checkLimit() const override { return true; }
+
     double calculate(vector<double> values) const override {
         if (values.empty()) {
             throw invalid_argument("Нет замеров");
@@ -117,6 +124,8 @@ public:
 };
 
 struct Comparison {
+    string label;
+    bool checkLimit;
     double before;
     double after;
 
@@ -133,17 +142,17 @@ struct Comparison {
 
 Comparison compare(const vector<double>& before, const vector<double>& after,
                    const Statistic& statistic) {
-    return {statistic.calculate(before), statistic.calculate(after)};
+    return {statistic.label(), statistic.checkLimit(),
+            statistic.calculate(before), statistic.calculate(after)};
 }
 
 void printResult(const Metric& metric, const Comparison& result) {
-    cout << "75-й процентиль " << metric.name() << ": " << result.before << metric.unit
+    cout << result.label << " " << metric.name() << ": " << result.before << metric.unit
          << " -> " << result.after << metric.unit << ", " << result.change();
-    if (metric.isGood(result.after)) {
-        cout << ", в пределах нормы\n";
-    } else {
-        cout << ", выше порога\n";
+    if (result.checkLimit) {
+        cout << (metric.isGood(result.after) ? ", в пределах нормы" : ", выше порога");
     }
+    cout << '\n';
 }
 
 int main() {
@@ -185,15 +194,14 @@ int main() {
         }
         printResult(metric, compare(before, after, p75));
         if (metric.id == lcp.id) {
-            Comparison mean = compare(before, after, average);
-            cout << "Среднее LCP: " << mean.before << " мс -> " << mean.after << " мс\n";
+            printResult(metric, compare(before, after, average));
         }
     }
 
     vector<double> all = log.select(catalog, second, lcp);
     if (!all.empty()) {
-        cout << "75-й процентиль LCP для всех устройств в версии " << second
-             << ": " << p75.calculate(all) << " мс\n";
+        cout << p75.label() << " " << lcp.name() << " для всех устройств в версии " << second
+             << ": " << p75.calculate(all) << lcp.unit << '\n';
     }
     return 0;
 }
