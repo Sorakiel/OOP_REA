@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,7 +52,6 @@ struct Visit {
     string page;
     string version;
     Conditions conditions;
-    string time;
     vector<Measurement> measurements;
 };
 
@@ -64,21 +64,12 @@ public:
         visits.push_back(visit);
     }
 
-    VisitLog filter(const Conditions& conditions) const {
-        VisitLog result;
-        for (const Visit& visit : visits) {
-            if (visit.conditions.matches(conditions)) {
-                result.add(visit);
-            }
-        }
-        return result;
-    }
-
     vector<double> select(const string& page, const string& version,
-                          const Metric& metric) const {
+                          const Metric& metric, optional<Conditions> conditions = nullopt) const {
         vector<double> values;
         for (const Visit& visit : visits) {
-            if (visit.page != page || visit.version != version) {
+            if (visit.page != page || visit.version != version
+                || (conditions && !visit.conditions.matches(*conditions))) {
                 continue;
             }
             for (const Measurement& measurement : visit.measurements) {
@@ -166,29 +157,28 @@ int main() {
     Metric cls(MetricId::CLS, 0.1);
 
     VisitLog log;
-    log.add({catalog, first, phone, "10:15", {{lcp.id, 2100}, {inp.id, 170}, {cls.id, 0.08}}});
-    log.add({catalog, first, phone, "10:18", {{lcp.id, 1800}, {inp.id, 150}, {cls.id, 0.06}}});
-    log.add({catalog, first, phone, "10:22", {{lcp.id, 2400}, {inp.id, 230}, {cls.id, 0.12}}});
-    log.add({catalog, first, phone, "10:30", {{lcp.id, 2000}, {inp.id, 190}, {cls.id, 0.05}}});
+    log.add({catalog, first, phone, {{lcp.id, 2100}, {inp.id, 170}, {cls.id, 0.08}}});
+    log.add({catalog, first, phone, {{lcp.id, 1800}, {inp.id, 150}, {cls.id, 0.06}}});
+    log.add({catalog, first, phone, {{lcp.id, 2400}, {inp.id, 230}, {cls.id, 0.12}}});
+    log.add({catalog, first, phone, {{lcp.id, 2000}, {inp.id, 190}, {cls.id, 0.05}}});
 
-    log.add({catalog, second, phone, "11:20", {{lcp.id, 2900}, {inp.id, 160}, {cls.id, 0.08}}});
-    log.add({catalog, second, phone, "11:23", {{lcp.id, 2000}, {inp.id, 140}, {cls.id, 0.04}}});
-    log.add({catalog, second, phone, "11:27", {{lcp.id, 1800}, {inp.id, 180}, {cls.id, 0.07}}});
-    log.add({catalog, second, phone, "11:32", {{lcp.id, 3200}, {inp.id, 210}, {cls.id, 0.11}}});
+    log.add({catalog, second, phone, {{lcp.id, 2900}, {inp.id, 160}, {cls.id, 0.08}}});
+    log.add({catalog, second, phone, {{lcp.id, 2000}, {inp.id, 140}, {cls.id, 0.04}}});
+    log.add({catalog, second, phone, {{lcp.id, 1800}, {inp.id, 180}, {cls.id, 0.07}}});
+    log.add({catalog, second, phone, {{lcp.id, 3200}, {inp.id, 210}, {cls.id, 0.11}}});
 
-    log.add({catalog, second, desktop, "11:21", {{lcp.id, 1200}, {inp.id, 90}, {cls.id, 0.02}}});
-    log.add({catalog, second, desktop, "11:25", {{lcp.id, 1500}, {inp.id, 80}, {cls.id, 0.03}}});
-    log.add({catalog, second, desktop, "11:26", {{lcp.id, 1100}, {inp.id, 70}, {cls.id, 0.04}}});
-    log.add({catalog, second, desktop, "11:29", {{lcp.id, 1300}, {inp.id, 90}, {cls.id, 0.01}}});
+    log.add({catalog, second, desktop, {{lcp.id, 1200}, {inp.id, 90}, {cls.id, 0.02}}});
+    log.add({catalog, second, desktop, {{lcp.id, 1500}, {inp.id, 80}, {cls.id, 0.03}}});
+    log.add({catalog, second, desktop, {{lcp.id, 1100}, {inp.id, 70}, {cls.id, 0.04}}});
+    log.add({catalog, second, desktop, {{lcp.id, 1300}, {inp.id, 90}, {cls.id, 0.01}}});
 
-    VisitLog mobile = log.filter(phone);
     Percentile75 p75;
     Average average;
     cout << catalog << ", " << phone.device << ", " << phone.browser
          << ", " << phone.network << ", версии " << first << " и " << second << '\n';
     for (const Metric& metric : {lcp, inp, cls}) {
-        vector<double> before = mobile.select(catalog, first, metric);
-        vector<double> after = mobile.select(catalog, second, metric);
+        vector<double> before = log.select(catalog, first, metric, phone);
+        vector<double> after = log.select(catalog, second, metric, phone);
         if (before.empty() || after.empty()) {
             cout << metric.name() << ": недостаточно данных для сравнения\n";
             continue;
